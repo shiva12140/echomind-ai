@@ -1,0 +1,20 @@
+# Runtime state, logs, tokens & local SQLite databases (NEVER commit)
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.pid
+antigravity_env.json
+
+# Compiled macOS menu bar binary (built per machine by ./scripts/install.sh)
+app/ui/menubar/EchoMindMenu
+
+# Python & macOS artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+.env
+.venv/
+venv/

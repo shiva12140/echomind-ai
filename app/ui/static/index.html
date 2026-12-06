@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EchoMind AI — Personal Messaging Copilot</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body class="dark-theme">
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">✨</div>
+        <div class="brand-text">
+          <h2>EchoMind AI</h2>
+          <span class="sub-badge" id="ownerBadge">Antigravity Native</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-btn active" data-tab="reply"><span class="icon">💬</span> Quick Reply</button>
+        <button class="nav-btn" data-tab="drafts"><span class="icon">📥</span> Draft Inbox <span class="badge" id="draftBadge">0</span></button>
+        <button class="nav-btn" data-tab="contacts"><span class="icon">👥</span> Contacts & Setup</button>
+        <button class="nav-btn" data-tab="import"><span class="icon">📂</span> Import Chats</button>
+        <button class="nav-btn" data-tab="reports"><span class="icon">📊</span> Daily Report</button>
+      </nav>
+
+      <div class="system-pills">
+        <div class="pill-item">
+          <span class="pill-dot green" id="aiDot"></span>
+          <span class="pill-title">AI Engine</span>
+          <span class="pill-val" id="aiStatusText">Checking...</span>
+        </div>
+        <div class="pill-item">
+          <span class="pill-dot blue" id="waDot"></span>
+          <span class="pill-title">WhatsApp</span>
+          <span class="pill-val" id="waStatusText">Checking...</span>
+        </div>
+        <div class="pill-item">
+          <span class="pill-dot blue"></span>
+          <span class="pill-title">Local Model</span>
+          <span class="pill-val">None (0MB RAM)</span>
+        </div>
+        <div class="pill-item">
+          <span class="pill-dot purple"></span>
+          <span class="pill-title">Send Safety</span>
+          <span class="pill-val">Zero Auto-Send</span>
+        </div>
+      </div>
+
+      <div class="killswitch-box">
+        <button id="emergencyBtn" class="emergency-btn">🚨 Emergency Stop</button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <header class="top-bar">
+        <div class="header-status">
+          <span class="status-indicator live" id="systemStatus">Ready</span>
+          <span class="shortcut-tip">Menu Bar Shortcut: <kbd>⌥ Shift Space</kbd></span>
+        </div>
+        <div class="header-actions">
+          <button id="themeToggle" class="theme-btn" title="Toggle Light/Dark Theme">🌓</button>
+        </div>
+      </header>
+
+      <!-- Tab: Quick Reply -->
+      <section id="tab-reply" class="tab-pane active">
+        <div class="pane-header">
+          <h1>Generate Personalized Reply</h1>
+          <p>Select an allowlisted contact, paste their message, and Antigravity drafts in your exact voice.</p>
+        </div>
+
+        <div id="noContactsAlert" class="setup-banner" style="display: none;">
+          <strong>👋 Welcome! Add your first contact to begin.</strong>
+          <p>Go to <em>Contacts & Setup</em> to add your girlfriend or friends, then import your WhatsApp/Instagram chat export.</p>
+          <button class="btn primary-btn" style="width:auto;margin-top:8px;" onclick="switchTab('contacts')">Go to Contacts & Setup →</button>
+        </div>
+
+        <div class="composer-grid">
+          <div class="composer-card">
+            <div class="form-group">
+              <label for="contactSelect">Target Contact</label>
+              <select id="contactSelect" class="form-control"></select>
+            </div>
+
+            <div class="form-group">
+              <label>Reply Tone Mode</label>
+              <div class="tone-chips" id="toneChips">
+                <button class="chip active" data-tone="natural">Natural</button>
+                <button class="chip" data-tone="short">Short</button>
+                <button class="chip" data-tone="romantic">Romantic</button>
+                <button class="chip" data-tone="teasing">Teasing</button>
+                <button class="chip" data-tone="bro">Bro / Bhai</button>
+                <button class="chip" data-tone="caring">Caring</button>
+                <button class="chip" data-tone="serious">Serious</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="incomingMsg">Incoming Message</label>
+              <textarea id="incomingMsg" class="form-control" rows="4" placeholder="Paste the message you received..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="customInstr">Optional Custom Instructions</label>
+              <input type="text" id="customInstr" class="form-control" placeholder="e.g. tell them I will call in 10 mins">
+            </div>
+
+            <button id="generateBtn" class="btn primary-btn">✨ Generate Reply Draft</button>
+          </div>
+
+          <div class="result-card" id="resultCard" style="display: none;">
+            <div class="result-header">
+              <span class="badge rec-badge">Recommended Draft</span>
+              <span class="contact-tag" id="resContactName">Contact</span>
+            </div>
+
+            <div class="draft-bubbles" id="recommendedBubble"></div>
+
+            <div class="draft-actions">
+              <button class="btn copy-btn" id="copyBtn">📋 One-Click Copy</button>
+              <button class="btn insert-btn" id="insertBtn">⌨️ Safe Insert (No Enter)</button>
+            </div>
+
+            <div class="alternatives-box" id="altBox">
+              <h4>Alternative Variations:</h4>
+              <div id="altList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Draft Inbox -->
+      <section id="tab-drafts" class="tab-pane">
+        <div class="pane-header">
+          <h1>Draft Inbox</h1>
+          <p>Auto-drafted WhatsApp replies and manual drafts ready for review. Never auto-sent.</p>
+        </div>
+        <div class="drafts-table-container">
+          <table class="data-table" id="draftsTable">
+            <thead>
+              <tr>
+                <th>Contact</th>
+                <th>Incoming Message</th>
+                <th>Recommended Reply</th>
+                <th>Tone</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab: Contacts & Setup -->
+      <section id="tab-contacts" class="tab-pane">
+        <div class="pane-header">
+          <h1>Setup & Selective Contacts</h1>
+          <p>Configure your own name, add approved contacts for WhatsApp auto-drafting, and manage ground-truth memories.</p>
+        </div>
+
+        <div class="setup-grid">
+          <!-- Owner Identity Card -->
+          <div class="composer-card">
+            <h3>🧑 Your Identity & Chat Attribution</h3>
+            <p class="card-sub">Used so EchoMind knows which messages in your exports belong to you.</p>
+            <div class="form-group">
+              <label for="ownerNameInput">Your Name</label>
+              <input type="text" id="ownerNameInput" class="form-control" placeholder="e.g. Alex">
+            </div>
+            <div class="form-group">
+              <label for="senderHintInput">Your Display Name in Chat Exports (comma-separated aliases)</label>
+              <input type="text" id="senderHintInput" class="form-control" placeholder="e.g. Alex, Alex K">
+            </div>
+            <div class="form-group">
+              <label for="globalStyleInput">General Texting Rules (Optional)</label>
+              <input type="text" id="globalStyleInput" class="form-control" placeholder="e.g. Keep replies short Hinglish, no cheesy lines">
+            </div>
+            <button id="saveSettingsBtn" class="btn primary-btn">💾 Save My Profile</button>
+          </div>
+
+          <!-- Add Contact Card -->
+          <div class="composer-card">
+            <h3>➕ Add Contact to Allowlist</h3>
+            <p class="card-sub">Only people listed here will ever be analyzed or auto-drafted.</p>
+
+            <div class="form-group" id="waPickerGroup" style="display:none;">
+              <label for="waChatPicker">Quick-Pick from WhatsApp Desktop (Optional)</label>
+              <select id="waChatPicker" class="form-control">
+                <option value="">-- Pick an existing WhatsApp chat --</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="newContactName">Display Name (must match WhatsApp chat name for auto-drafting)</label>
+              <input type="text" id="newContactName" class="form-control" placeholder="Exact contact name on WhatsApp / IG">
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="newContactPlatform">Platform</label>
+                <select id="newContactPlatform" class="form-control">
+                  <option value="whatsapp">WhatsApp (Auto-Watcher + Reply)</option>
+                  <option value="instagram">Instagram (Import + Quick Reply)</option>
+                  <option value="both">Both Platforms</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="newContactRel">Relationship</label>
+                <select id="newContactRel" class="form-control">
+                  <option value="girlfriend">Girlfriend / Partner</option>
+                  <option value="best_friend">Best Friend / Bro</option>
+                  <option value="friend">Friend / Classmate</option>
+                  <option value="family">Family</option>
+                  <option value="professional">Professional</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="newContactTone">Default Tone</label>
+                <select id="newContactTone" class="form-control">
+                  <option value="natural">Natural</option>
+                  <option value="romantic">Romantic / Caring</option>
+                  <option value="teasing">Playful / Teasing</option>
+                  <option value="bro">Bro / Unfiltered</option>
+                  <option value="short">Short & Direct</option>
+                  <option value="serious">Calm / Serious</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="newContactLang">Language Mix</label>
+                <select id="newContactLang" class="form-control">
+                  <option value="hinglish">Hinglish</option>
+                  <option value="english">English</option>
+                  <option value="hindi">Hindi</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="newContactNotes">Relationship Context / Ground Truth Notes</label>
+              <input type="text" id="newContactNotes" class="form-control" placeholder="e.g. Long distance right now, casual banter, avoid clichés">
+            </div>
+
+            <button id="addContactBtn" class="btn primary-btn">➕ Add Contact & Start Monitoring</button>
+          </div>
+        </div>
+
+        <h2 style="font-size:18px;margin:28px 0 14px;">Monitored Contacts & Learned Profiles</h2>
+        <div class="contacts-grid" id="contactsGrid"></div>
+      </section>
+
+      <!-- Tab: Import Chats -->
+      <section id="tab-import" class="tab-pane">
+        <div class="pane-header">
+          <h1>Import Chat History & Train Voice</h1>
+          <p>Upload your WhatsApp (.zip / .txt) or Instagram (.json / .html) export so EchoMind learns your real texting DNA.</p>
+        </div>
+        <div class="import-card">
+          <div class="form-group">
+            <label for="importContactSelect">Select Contact to Train</label>
+            <select id="importContactSelect" class="form-control"></select>
+          </div>
+
+          <div class="form-group">
+            <label for="importMyNameHint">Your Name in This Chat Export</label>
+            <input type="text" id="importMyNameHint" class="form-control" placeholder="e.g. Alex (used to tell your messages apart)">
+          </div>
+
+          <div class="form-group">
+            <label for="importFileInput">Choose Chat Export File (.zip, .txt, .json, .html)</label>
+            <input type="file" id="importFileInput" class="form-control" accept=".zip,.txt,.json,.html,.htm">
+          </div>
+
+          <div class="form-group">
+            <label for="importFilePath">Or Paste Local File Path (Optional)</label>
+            <input type="text" id="importFilePath" class="form-control" placeholder="~/Downloads/WhatsApp_Chat.zip">
+          </div>
+
+          <div class="form-group">
+            <label for="importRawText">Or Paste Raw Conversation Snippets</label>
+            <textarea id="importRawText" class="form-control" rows="6" placeholder="Paste exported WhatsApp lines or sample exchanges..."></textarea>
+          </div>
+
+          <button id="importBtn" class="btn primary-btn">📥 Import & Calibrate Personal Style</button>
+          <div id="importResult" class="import-result"></div>
+        </div>
+      </section>
+
+      <!-- Tab: Daily Report -->
+      <section id="tab-reports" class="tab-pane">
+        <div class="pane-header">
+          <h1>Daily Intelligence Report</h1>
+          <p>Summary of monitored conversations, pending drafts, and unanswered questions.</p>
+        </div>
+        <div class="report-box" id="reportContent">Loading report...</div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Memory & Fact Editor Modal -->
+  <div id="memoryModal" class="modal-overlay" style="display:none;">
+    <div class="modal-card">
+      <div class="result-header">
+        <h3 id="memoryModalTitle">Contact Memories</h3>
+        <button class="btn insert-btn" style="padding:4px 10px;" onclick="closeMemoryModal()">✕</button>
+      </div>
+      <p class="card-sub">Add real facts or rules (e.g., long-distance city, pet names you use, topics to avoid) so replies never hallucinate.</p>
+      <div id="memoryList" class="memory-list"></div>
+      <div class="form-row-2" style="margin-top:12px;">
+        <select id="newMemoryCat" class="form-control">
+          <option value="fact">Real Fact / Context</option>
+          <option value="style_rule">Style Rule / Nickname</option>
+          <option value="preference">Preference / Boundary</option>
+        </select>
+        <input type="text" id="newMemoryContent" class="form-control" placeholder="e.g. She is in Pune, don't say kal milenge">
+      </div>
+      <button id="addMemoryBtn" class="btn primary-btn" style="margin-top:10px;">+ Add Memory</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
