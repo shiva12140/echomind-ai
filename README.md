@@ -1,50 +1,140 @@
-# ✨ EchoMind AI — Personal Messaging Copilot for macOS
+<div align="center">
 
-> **Privacy-First • Google Antigravity Cloud AI • Zero Local LLM • Zero WhatsApp Ban Risk • Zero Auto-Send**
+# ✨ EchoMind AI
 
-EchoMind AI is an ultra-lightweight (~25 MB RAM) macOS personal messaging intelligence copilot. It learns **your authentic texting voice** from your own exported WhatsApp or Instagram chat archives, watches WhatsApp Desktop passively in **read-only mode** for allowlisted contacts only, drafts context-aware replies in your natural style, stages them on your macOS clipboard (`pbcopy`), and alerts you via native notification—keeping **you 100% in manual send control** (`⌘V` + `Enter`).
+**Privacy-First Personal Messaging Intelligence Copilot for macOS**
+
+*Powered by Google Antigravity Cloud AI • Zero Local LLMs • Zero WhatsApp Ban Risk • Zero Auto-Send*
+
+[![Platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%7C%20Intel)-black?logo=apple)](https://github.com/shiva12140/echomind-ai)
+[![Python](https://img.shields.io/badge/python-3.9%2B%20(Stdlib%20Only)-blue?logo=python)](https://github.com/shiva12140/echomind-ai)
+[![AI Engine](https://img.shields.io/badge/AI-Google%20Antigravity%20Cloud-6366f1)](https://github.com/shiva12140/echomind-ai)
+[![Safety](https://img.shields.io/badge/Auto--Send-Strictly%20Disabled-10b981)](https://github.com/shiva12140/echomind-ai)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+</div>
 
 ---
 
-## ✨ Features
+## 🧠 Why EchoMind AI?
 
-- **Zero Local AI Models:** Uses Google Antigravity's Cloud AI (`ConversationService` / Gemini Flash) with **0 MB local LLM weights**, zero GPU heat, and near-zero battery drain.
-- **Zero-Ban Passive WhatsApp Watcher:** Reads macOS WhatsApp Desktop's local SQLite (`ChatStorage.sqlite`) strictly in read-only (`?mode=ro`) mode—no scraping, no unofficial WhatsApp APIs, no Meta requests.
-- **Multi-Message Disentanglement:** Debounces message bursts (~2s) and addresses distinct questions across short, natural chat bubbles instead of robotic paragraphs.
-- **Self-Service Contact Allowlist & Memories:** Add/pause/delete contacts directly in the Web UI (`http://127.0.0.1:8765`), pick WhatsApp chats from a live local list, and attach ground-truth relationship facts (`🧠 Memories`) so the AI never hallucinates.
-- **One-Click Chat Archive Importer & AI Style DNA:** Drag-and-drop WhatsApp (`.zip` / `.txt`) or Instagram (`.json` / `.html`) exports with automatic Meta UTF-8 emoji decoding and AI persona calibration.
-- **Dynamic Native macOS Menu Bar App (`EchoMindMenu.swift`):** Instant quick-reply prompt (`⌥ Shift Space`) dynamically synced with your allowlist.
-- **Strict Capability-Level Safety:** Hard-blocks autonomous send / Enter keypresses; one-click **🚨 Emergency Stop** and full **🗑 Forget Contact** data wipe.
+Most AI messaging bots run heavy local LLMs (draining battery and RAM), sound painfully robotic, or automate clicking Send—putting personal WhatsApp/Instagram accounts at ban risk.
+
+**EchoMind AI** takes a completely different approach:
+- **0 MB Local Model Weights:** Delegates all intelligence to **Google Antigravity's Cloud AI** (`Gemini Flash`), keeping idle Mac footprint around **~25 MB RAM** with zero GPU heat.
+- **Learns *Your* Real Texting DNA:** Analyzes your exported WhatsApp (`.zip` / `.txt`) and Instagram (`.json` / `.html`) conversations to mirror your exact vocabulary, Hinglish/English spellings, emoji frequency, bubble rhythm, and relationship dynamic.
+- **Zero-Ban Passive WhatsApp Watcher:** Reads macOS WhatsApp Desktop's local `ChatStorage.sqlite` strictly in **read-only (`?mode=ro`)** mode for **allowlisted contacts only**—zero Meta API requests, zero scraping, zero browser automation.
+- **100% Human-in-the-Loop:** Generates multi-bubble drafts, copies them to your macOS clipboard (`pbcopy`), and triggers a subtle notification. **You** always review and press `⌘V` + `Enter`.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    WA["WhatsApp Desktop on macOS<br/>ChatStorage.sqlite read-only"] -->|Allowlist Watch| W["Burst Debouncer & Context Puller"]
+    EXP["Chat Archives<br/>.zip / .txt / .json / .html"] -->|Importer & UTF-8 Fix| DB["Local SQLite + FTS5<br/>echomind.db"]
+    W --> RG["Reply Generator<br/>Persona & Anti-Cringe Engine"]
+    DB -->|Memories & Style DNA| RG
+    RG <-->|Connect HTTP+JSON| AG["Google Antigravity Cloud AI<br/>Gemini Flash"]
+    RG --> SAFE["FailSafe Controller<br/>Zero Auto-Send"]
+    SAFE -->|pbcopy & Notification| CLIP["macOS Clipboard<br/>Manual Paste & Enter"]
+    SAFE --> UI["Web Dashboard & Menu Bar"]
+```
+
+---
+
+## ✨ Key Features
+
+| Capability | Details |
+| :--- | :--- |
+| **Passive WhatsApp Auto-Drafting** | Watches `ChatStorage.sqlite` in read-only mode, debounces multi-message bursts (2s), pulls live chat context, and stages drafts straight onto your clipboard. |
+| **Instagram DM Support** | Imports Instagram `.json` / `.html` exports (fixing Meta UTF-8 mojibake) for persona learning + instant Quick Reply via Dashboard or `⌥ Shift Space` Menu Bar shortcut. |
+| **Multi-Topic Disentanglement** | Splits responses into short, natural bubbles addressing distinct questions separately rather than generating generic walls of text. |
+| **Self-Service Onboarding UI** | Set your name/chat aliases, pick WhatsApp Desktop chats directly from a dropdown, calibrate AI Style DNA, pause/resume contacts, or edit relationship facts (`🧠 Memories`). |
+| **Native macOS Menu Bar App** | Lightweight compiled Swift Cocoa binary (`EchoMindMenu`) dynamically populated with your allowlisted contacts. |
+| **Hard Capability Guardrails** | `FailSafeController` blocks any autonomous send/Return action at code level, includes one-click **🚨 Emergency Stop**, and **🗑 Forget Contact** permanently wipes all local data for a person. |
 
 ---
 
 ## 🚀 Quick Start (macOS)
 
 ### Prerequisites
-- macOS (Apple Silicon or Intel) with Python 3
-- **Google Antigravity** installed & signed in
-- **WhatsApp Desktop for Mac** (optional; required for live background auto-drafting)
+- **macOS** (Apple Silicon or Intel) with Python 3.9+
+- **Google Antigravity** installed and signed in
+- **WhatsApp Desktop for Mac** *(optional—only needed for live passive auto-drafting)*
 
-### Install & Run
-Open this repository inside **Google Antigravity**, then ask Antigravity (or run in Antigravity's terminal):
+### 1. Clone the Repository
+```bash
+git clone https://github.com/shiva12140/echomind-ai.git
+cd echomind-ai
+```
+
+### 2. Install & Launch via Antigravity
+Open the `echomind-ai` folder inside **Google Antigravity** and run (or ask Antigravity to follow [`AGENT_SETUP.md`](AGENT_SETUP.md)):
 
 ```bash
 ./scripts/install.sh
 ./scripts/start.sh --keep-awake
 ```
 
+### 3. Configure in the Dashboard
 Open **http://127.0.0.1:8765** in your browser:
-1. Go to **Contacts & Setup**, set your name & chat export aliases, and add your approved contacts.
-2. Go to **Import Chats**, upload a WhatsApp (`.zip` / `.txt`) or Instagram (`.json` / `.html`) export so EchoMind learns your exact texting DNA.
-
-For detailed instructions, see [docs/README.md](docs/README.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+1. Open **Contacts & Setup** → set your name & chat export aliases → add your approved contacts (or pick from WhatsApp Desktop chats).
+2. Add ground-truth relationship context under **🧠 Memories** (e.g., long-distance city, boundaries, nicknames).
+3. Open **Import Chats** → upload a WhatsApp (`.zip` / `.txt`) or Instagram (`.json` / `.html`) archive to calibrate your personal texting DNA.
 
 ---
 
-## 🧪 Tests
+## 📁 Project Structure
 
-```bash
-python3 -B tests/run_tests.py
+```text
+echomind-ai/
+├── main.py                      # Entrypoint (DB init, passive watcher, HTTP server)
+├── AGENT_SETUP.md               # 1-prompt Antigravity setup instructions
+├── app/
+│   ├── core/
+│   │   ├── config.py            # Portable paths & security flags
+│   │   ├── database.py          # SQLite schema, FTS5 search & cascade wipe
+│   │   ├── intelligence.py      # Antigravity Cloud Connect HTTP+JSON bridge
+│   │   ├── importer.py          # WhatsApp TXT/ZIP & Instagram JSON/HTML parsers
+│   │   ├── style_engine.py      # Empirical stats + AI Style DNA calibration
+│   │   ├── memory.py            # Ground-truth memories, FTS5 & approved examples
+│   │   ├── reply_generator.py   # Persona-grounded multi-bubble draft engine
+│   │   ├── whatsapp_watcher.py  # Read-only WhatsApp Desktop burst watcher
+│   │   ├── security.py          # Zero-auto-send enforcement & input sanitizer
+│   │   └── reports.py           # Daily communication summaries
+│   └── ui/
+│       ├── server.py            # Threaded stdlib HTTP server & REST API (:8765)
+│       ├── static/              # Dark/Light Web Dashboard (HTML/CSS/JS)
+│       └── menubar/             # Native macOS Swift status bar app
+├── scripts/                     # install.sh, start.sh, stop.sh, status.sh, uninstall.sh
+├── docs/                        # Detailed setup & troubleshooting guides
+└── tests/                       # Isolated temp-DB automated test suite
 ```
 
-Tests run against an isolated temporary SQLite database and never modify your live local data.
+---
+
+## 🛠️ Management & Testing
+
+| Action | Command |
+| :--- | :--- |
+| **Start Copilot (+ Keep Mac Awake)** | `./scripts/start.sh --keep-awake` |
+| **Check Status** | `./scripts/status.sh` |
+| **Stop Server & Menu Bar** | `./scripts/stop.sh` |
+| **Run Test Suite (Isolated DB)** | `python3 -B tests/run_tests.py` |
+| **Uninstall Local Data** | `./scripts/uninstall.sh` |
+
+For common fixes (Antigravity connection status, macOS permissions, attribution mismatch), check [docs/README.md](docs/README.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+---
+
+## ⚠️ Privacy & Disclaimer
+
+- Zero external Python dependencies (100% Python standard library + native macOS Cocoa).
+- All personal chat archives, memories, and drafts remain locally in `~/Library/Application Support/EchoMindAI/echomind.db` (ignored by Git).
+- Built strictly as a manual-send personal productivity copilot using official/read-only local interfaces.
+
+## 📄 License
+
+Distributed under the [MIT License](LICENSE).
