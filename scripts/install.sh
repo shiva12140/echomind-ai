@@ -10,7 +10,7 @@ echo "Project Directory: $DIR"
 if command -v swiftc >/dev/null 2>&1; then
     echo "Compiling native macOS Menu Bar item..."
     cd "$DIR/app/ui/menubar"
-    swiftc -framework Cocoa EchoMindMenu.swift -o EchoMindMenu
+    swiftc -O -framework Cocoa -framework Carbon EchoMindMenu.swift -o EchoMindMenu
     chmod +x EchoMindMenu
     cd "$DIR"
 else

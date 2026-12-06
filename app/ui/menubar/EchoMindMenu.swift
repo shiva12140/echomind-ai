@@ -1,29 +1,128 @@
 import Cocoa
+import Carbon
+
+weak var globalMenuController: EchoMindMenuController?
+
+func carbonHotkeyHandler(
+    nextHandler: EventHandlerCallRef?,
+    event: EventRef?,
+    userData: UnsafeMutableRawPointer?
+) -> OSStatus {
+    DispatchQueue.main.async {
+        globalMenuController?.nextBubbleAction()
+    }
+    return noErr
+}
 
 class EchoMindMenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     var contactsMenu: NSMenu!
     var mainMenu: NSMenu!
+    var queueStatusItem: NSMenuItem!
+    var nextBubbleItem: NSMenuItem!
+    var copyAllItem: NSMenuItem!
+    var clearQueueItem: NSMenuItem!
     let apiBase = "http://127.0.0.1:8765"
 
     var cachedOwnerName: String = "Me"
     var cachedContacts: [[String: Any]] = []
+    var activeFullText: String = ""
+    var hotKeyRef: EventHotKeyRef?
+    var pollTimer: Timer?
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
+        globalMenuController = self
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
             button.title = "✨ EchoMind"
             button.toolTip = "EchoMind AI — Personal Messaging Intelligence Copilot"
         }
         buildMenu()
+        registerGlobalHotkey()
         refreshDynamicState()
+        startQueuePoller()
+    }
+
+    func registerGlobalHotkey() {
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            carbonHotkeyHandler,
+            1,
+            &eventType,
+            nil,
+            nil
+        )
+        // Register Option+N (kVK_ANSI_N = 45) globally with zero Accessibility prompts
+        let hotKeyID = EventHotKeyID(signature: 0x4543484F, id: 1)
+        RegisterEventHotKey(45, UInt32(optionKey), hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    func startQueuePoller() {
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+            self?.refreshQueueStatus()
+        }
+    }
+
+    func refreshQueueStatus() {
+        guard let url = URL(string: "\(apiBase)/api/queue") else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+            guard let self = self,
+                  let data = data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let active = (json["active"] as? Bool) ?? false
+            let idx = (json["index"] as? Int) ?? 0
+            let total = (json["total"] as? Int) ?? 0
+            let current = (json["current_bubble"] as? String) ?? ""
+            let full = (json["full_text"] as? String) ?? ""
+
+            DispatchQueue.main.async {
+                self.activeFullText = full
+                if active && total > 1 {
+                    self.statusItem.button?.title = "✨ \(idx + 1)/\(total)"
+                    let preview = String(current.prefix(34))
+                    self.queueStatusItem.title = "💬 Queue [\(idx + 1)/\(total)]: \(preview)"
+                    self.nextBubbleItem.isEnabled = true
+                    self.copyAllItem.isEnabled = true
+                    self.clearQueueItem.isEnabled = true
+                } else {
+                    self.statusItem.button?.title = "✨ EchoMind"
+                    self.queueStatusItem.title = "💬 Bubble Queue: Idle"
+                    self.nextBubbleItem.isEnabled = false
+                    self.copyAllItem.isEnabled = false
+                    self.clearQueueItem.isEnabled = false
+                }
+            }
+        }.resume()
     }
 
     func buildMenu() {
         mainMenu = NSMenu()
+        mainMenu.autoenablesItems = false
         mainMenu.delegate = self
 
         mainMenu.addItem(NSMenuItem(title: "EchoMind AI: Active (Antigravity)", action: nil, keyEquivalent: ""))
+        queueStatusItem = NSMenuItem(title: "💬 Bubble Queue: Idle", action: nil, keyEquivalent: "")
+        mainMenu.addItem(queueStatusItem)
+
+        nextBubbleItem = NSMenuItem(title: "⏭ Copy Next Bubble (⌥N)", action: #selector(nextBubbleAction), keyEquivalent: "")
+        nextBubbleItem.target = self
+        nextBubbleItem.isEnabled = false
+        mainMenu.addItem(nextBubbleItem)
+
+        copyAllItem = NSMenuItem(title: "📋 Copy Full Reply Together", action: #selector(copyFullAction), keyEquivalent: "")
+        copyAllItem.target = self
+        copyAllItem.isEnabled = false
+        mainMenu.addItem(copyAllItem)
+
+        clearQueueItem = NSMenuItem(title: "✕ Clear Bubble Queue", action: #selector(clearQueueAction), keyEquivalent: "")
+        clearQueueItem.target = self
+        clearQueueItem.isEnabled = false
+        mainMenu.addItem(clearQueueItem)
+
         mainMenu.addItem(NSMenuItem.separator())
 
         let quickReplyItem = NSMenuItem(title: "💬 Quick Reply Prompt...", action: #selector(quickReplyAction), keyEquivalent: " ")
@@ -120,6 +219,32 @@ class EchoMindMenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quickDraftForContact(contactId: sender.tag, contactName: name)
     }
 
+    @objc func nextBubbleAction() {
+        guard let url = URL(string: "\(apiBase)/api/queue/next") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        URLSession.shared.dataTask(with: req) { [weak self] _, _, _ in
+            self?.refreshQueueStatus()
+        }.resume()
+    }
+
+    @objc func copyFullAction() {
+        if !activeFullText.isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(activeFullText, forType: .string)
+        }
+        clearQueueAction()
+    }
+
+    @objc func clearQueueAction() {
+        guard let url = URL(string: "\(apiBase)/api/queue/clear") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        URLSession.shared.dataTask(with: req) { [weak self] _, _, _ in
+            self?.refreshQueueStatus()
+        }.resume()
+    }
+
     @objc func quickReplyAction() {
         if let first = cachedContacts.first,
            let cid = first["id"] as? Int,
@@ -158,7 +283,8 @@ class EchoMindMenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let payload: [String: Any] = [
             "contact_id": contactId,
             "incoming_text": incomingText,
-            "tone": "natural"
+            "tone": "natural",
+            "queue": true
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
 
@@ -167,10 +293,14 @@ class EchoMindMenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let draft = json["recommended_draft"] as? String else { return }
 
+            let queueDict = json["queue"] as? [String: Any]
+            let stagedBubble = (queueDict?["current_bubble"] as? String) ?? draft
+
             DispatchQueue.main.async {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(draft, forType: .string)
-                self.showNotification(title: "EchoMind Draft Copied 📋", body: draft)
+                NSPasteboard.general.setString(stagedBubble, forType: .string)
+                self.refreshQueueStatus()
+                self.showNotification(title: "EchoMind Bubble Ready 📋", body: stagedBubble)
             }
         }.resume()
     }

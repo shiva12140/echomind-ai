@@ -469,10 +469,15 @@ function initComposer() {
 
   copyBtn.addEventListener("click", async () => {
     if (!currentDraftResult) return;
+    const contactId = Number(document.getElementById("contactSelect").value || 0);
     const data = await fetch(`${API_BASE}/drafts/copy`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: currentDraftResult.recommended_draft }),
+      body: JSON.stringify({
+        text: currentDraftResult.recommended_draft,
+        contact_id: contactId,
+        queue: true,
+      }),
     }).then(r => r.json());
     showToast("📋 " + data.message);
   });
@@ -532,7 +537,7 @@ async function loadDrafts() {
         <td style="max-width: 260px; font-weight: 500;">${escapeHtml(d.recommended_draft).replace(/\n/g, "<br>")}</td>
         <td><span class="badge" style="background:var(--accent-light);color:var(--accent);">${escapeHtml(d.tone)}</span></td>
         <td style="white-space:nowrap;">
-          <button class="btn mini-btn" style="background:var(--accent);color:white;" onclick="copyDraftById('${encodeURIComponent(d.recommended_draft)}')">Copy</button>
+          <button class="btn mini-btn" style="background:var(--accent);color:white;" onclick="copyDraftById('${encodeURIComponent(d.recommended_draft)}', ${d.contact_id})">Copy 1-by-1</button>
           <button class="btn mini-btn" onclick="draftFeedback(${d.id}, 'approved_example')">👍 Learn</button>
           <button class="btn mini-btn danger-mini" onclick="draftFeedback(${d.id}, 'discarded')">✕</button>
         </td>
@@ -542,13 +547,15 @@ async function loadDrafts() {
   } catch (e) {}
 }
 
-function copyDraftById(encodedText) {
+function copyDraftById(encodedText, contactId) {
   const text = decodeURIComponent(encodedText);
   fetch(`${API_BASE}/drafts/copy`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-  }).then(() => showToast("📋 Draft copied to clipboard."));
+    body: JSON.stringify({ text, contact_id: contactId || 0, queue: true }),
+  })
+    .then(r => r.json())
+    .then(d => showToast("📋 " + (d.message || "Draft copied.")));
 }
 
 async function draftFeedback(draftId, action) {

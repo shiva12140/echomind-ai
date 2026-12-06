@@ -24,7 +24,7 @@ Most AI messaging bots run heavy local LLMs (draining battery and RAM), sound pa
 - **0 MB Local Model Weights:** Delegates all intelligence to **Google Antigravity's Cloud AI** (`Gemini Flash`), keeping idle Mac footprint around **~25 MB RAM** with zero GPU heat.
 - **Learns *Your* Real Texting DNA:** Analyzes your exported WhatsApp (`.zip` / `.txt`) and Instagram (`.json` / `.html`) conversations to mirror your exact vocabulary, Hinglish/English spellings, emoji frequency, bubble rhythm, and relationship dynamic.
 - **Zero-Ban Passive WhatsApp Watcher:** Reads macOS WhatsApp Desktop's local `ChatStorage.sqlite` strictly in **read-only (`?mode=ro`)** mode for **allowlisted contacts only**—zero Meta API requests, zero scraping, zero browser automation.
-- **100% Human-in-the-Loop:** Generates multi-bubble drafts, copies them to your macOS clipboard (`pbcopy`), and triggers a subtle notification. **You** always review and press `⌘V` + `Enter`.
+- **100% Human-in-the-Loop (1-by-1 Bubble Queue):** Multi-line drafts copy **one bubble at a time** onto your macOS clipboard (`1/N` → `2/N` → `3/N`) and auto-advance within ~40ms after you hit `⌘V` + `Enter` (with a global `⌥N` hotkey backup) so replies send like natural real texts.
 
 ---
 
@@ -52,7 +52,8 @@ flowchart LR
 | **Instagram DM Support** | Imports Instagram `.json` / `.html` exports (fixing Meta UTF-8 mojibake) for persona learning + instant Quick Reply via Dashboard or `⌥ Shift Space` Menu Bar shortcut. |
 | **Multi-Topic Disentanglement** | Splits responses into short, natural bubbles addressing distinct questions separately rather than generating generic walls of text. |
 | **Self-Service Onboarding UI** | Set your name/chat aliases, pick WhatsApp Desktop chats directly from a dropdown, calibrate AI Style DNA, pause/resume contacts, or edit relationship facts (`🧠 Memories`). |
-| **Native macOS Menu Bar App** | Lightweight compiled Swift Cocoa binary (`EchoMindMenu`) dynamically populated with your allowlisted contacts. |
+| **1-by-1 Sequential Bubble Queue** | Stages multi-line replies one bubble at a time (`1/N`) and auto-loads the next bubble on clipboard right after each WhatsApp `Enter` send (`40ms` WAL detection + `⌥N` global hotkey + `✨ 1/N` Menu Bar badge). |
+| **Native macOS Menu Bar App** | Lightweight compiled Swift Cocoa/Carbon binary (`EchoMindMenu`) dynamically populated with your allowlisted contacts and live bubble queue counter. |
 | **Hard Capability Guardrails** | `FailSafeController` blocks any autonomous send/Return action at code level, includes one-click **🚨 Emergency Stop**, and **🗑 Forget Contact** permanently wipes all local data for a person. |
 
 ---

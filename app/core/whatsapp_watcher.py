@@ -9,7 +9,7 @@ import threading
 import subprocess
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from app.core.database import list_contacts, get_user_settings, get_contact_by_id
 from app.core.reply_generator import ReplyGenerator
@@ -29,6 +29,8 @@ WHATSAPP_DB_PATH = (
 class WhatsAppLocalWatcher:
     def __init__(self, check_interval_seconds: float = 1.2, debounce_seconds: float = 2.0):
         self.interval = check_interval_seconds
+        self.fast_interval = 0.04
+        self.queue_ttl_seconds = 600.0
         self.debounce_seconds = debounce_seconds
         self._running = False
         self._thread: threading.Thread = None
@@ -36,6 +38,141 @@ class WhatsAppLocalWatcher:
         self._monitored_sessions: Dict[int, int] = {}  # session_pk -> contact_id
         self._pending_bursts: Dict[int, Dict[str, Any]] = {}
         self._burst_timers: Dict[int, float] = {}
+        self._queue_lock = threading.RLock()
+        self._active_queue: Optional[Dict[str, Any]] = None
+
+    def _play_sound(self, sound_name: str):
+        """Plays a subtle non-blocking macOS system sound."""
+        sound_path = f"/System/Library/Sounds/{sound_name}.aiff"
+        if os.path.exists(sound_path):
+            try:
+                subprocess.Popen(
+                    ["afplay", sound_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                pass
+
+    def get_session_max_pk(self, session_pk: int) -> int:
+        if not self.is_available() or not session_pk:
+            return self.get_max_message_pk()
+        try:
+            conn = self.get_read_only_connection()
+            val = conn.execute(
+                "SELECT COALESCE(MAX(Z_PK), 0) FROM ZWAMESSAGE WHERE ZCHATSESSION = ?",
+                (session_pk,),
+            ).fetchone()[0]
+            conn.close()
+            return val or 0
+        except Exception:
+            return 0
+
+    def get_session_for_contact(self, contact_id: int) -> int:
+        if not self._monitored_sessions:
+            self.discover_monitored_sessions()
+        for spk, cid in self._monitored_sessions.items():
+            if cid == contact_id:
+                return spk
+        return 0
+
+    def get_queue_status(self) -> Dict[str, Any]:
+        with self._queue_lock:
+            if not self._active_queue:
+                return {"active": False}
+            if (time.time() - self._active_queue["armed_at"]) > self.queue_ttl_seconds:
+                self._active_queue = None
+                return {"active": False}
+            q = self._active_queue
+            return {
+                "active": True,
+                "contact_id": q["contact_id"],
+                "contact_name": q["contact_name"],
+                "session_id": q["session_id"],
+                "bubbles": list(q["bubbles"]),
+                "index": q["index"],
+                "total": len(q["bubbles"]),
+                "current_bubble": q["bubbles"][q["index"]],
+                "remaining": len(q["bubbles"]) - q["index"],
+                "full_text": "\n".join(q["bubbles"]),
+            }
+
+    def arm_queue(self, session_id: int, contact_id: int, contact_name: str, draft_text: str) -> Dict[str, Any]:
+        """Splits a multi-line reply into 1-by-1 bubbles and arms only bubble 1 on clipboard."""
+        bubbles = [line.strip() for line in (draft_text or "").splitlines() if line.strip()]
+        if not bubbles:
+            return {"active": False}
+
+        security_controller.copy_to_clipboard(bubbles[0])
+
+        if len(bubbles) == 1:
+            with self._queue_lock:
+                self._active_queue = None
+            return {
+                "active": False,
+                "single": True,
+                "bubbles": bubbles,
+                "current_bubble": bubbles[0],
+                "total": 1,
+            }
+
+        resolved_session = session_id or self.get_session_for_contact(contact_id)
+        baseline_pk = self.get_session_max_pk(resolved_session)
+        with self._queue_lock:
+            self._active_queue = {
+                "session_id": resolved_session,
+                "contact_id": contact_id,
+                "contact_name": contact_name,
+                "bubbles": bubbles,
+                "index": 0,
+                "last_sent_pk": baseline_pk,
+                "armed_at": time.time(),
+                "pending_manual_echo": None,
+                "last_manual_at": 0.0,
+            }
+        print(f"[Watcher] Bubble Queue [1/{len(bubbles)}] staged: {bubbles[0]}")
+        return self.get_queue_status()
+
+    def advance_queue(self, source: str = "manual", sent_pk: int = 0, sent_text: str = "") -> Dict[str, Any]:
+        """Advances clipboard to the next queued bubble after send or manual skip."""
+        with self._queue_lock:
+            if not self._active_queue:
+                return {"active": False}
+            q = self._active_queue
+
+            # Prevent double-skip if user triggered manual next right before DB commit flushed
+            if source == "db" and q.get("pending_manual_echo"):
+                if (time.time() - q.get("last_manual_at", 0.0)) < 5.0 and sent_text.strip().lower() == q["pending_manual_echo"]:
+                    q["pending_manual_echo"] = None
+                    q["last_sent_pk"] = max(q["last_sent_pk"], sent_pk)
+                    return self.get_queue_status()
+
+            if source == "manual":
+                q["pending_manual_echo"] = q["bubbles"][q["index"]].strip().lower()
+                q["last_manual_at"] = time.time()
+            else:
+                q["last_sent_pk"] = max(q["last_sent_pk"], sent_pk)
+
+            q["index"] += 1
+            if q["index"] >= len(q["bubbles"]):
+                total = len(q["bubbles"])
+                cname = q["contact_name"]
+                self._active_queue = None
+                self._play_sound("Pop")
+                print(f"[Watcher] All {total} bubbles sent for {cname}. Queue cleared.")
+                return {"active": False, "completed": True}
+
+            next_bubble = q["bubbles"][q["index"]]
+            security_controller.copy_to_clipboard(next_bubble)
+            q["armed_at"] = time.time()
+            self._play_sound("Tink")
+            print(f"[Watcher] Bubble Queue [{q['index'] + 1}/{len(q['bubbles'])}] staged: {next_bubble}")
+            return self.get_queue_status()
+
+    def clear_queue(self) -> Dict[str, Any]:
+        with self._queue_lock:
+            self._active_queue = None
+        return {"active": False}
 
     def is_available(self) -> bool:
         return WHATSAPP_DB_PATH.exists()
@@ -128,11 +265,12 @@ class WhatsAppLocalWatcher:
                     (partner,),
                 ).fetchall()
 
-                # Priority 2: LIKE match on cleaned name or longest word token
+                # Priority 2: normalized full name first, then specific non-honorific token >= 4 chars
                 if not rows:
+                    ignore_tokens = {"bro", "sis", "sir", "ji", "friend", "best"}
                     partner_clean = re.sub(r"[^\w\s]", "", partner).strip()
-                    candidates = [partner, partner_clean] + sorted(
-                        [t for t in partner_clean.split() if len(t) >= 3],
+                    candidates = [partner_clean] + sorted(
+                        [t for t in partner_clean.split() if len(t) >= 4 and t.lower() not in ignore_tokens],
                         key=len,
                         reverse=True,
                     )
@@ -187,7 +325,9 @@ class WhatsAppLocalWatcher:
     def _watch_loop(self):
         last_discovery_time = time.time()
         while self._running:
-            time.sleep(self.interval)
+            with self._queue_lock:
+                has_active_queue = self._active_queue is not None
+            time.sleep(self.fast_interval if has_active_queue else self.interval)
 
             if not security_controller.is_operational:
                 continue
@@ -197,13 +337,39 @@ class WhatsAppLocalWatcher:
                 self.discover_monitored_sessions()
                 last_discovery_time = now
 
-            session_pks = tuple(self._monitored_sessions.keys())
-            if not session_pks:
-                continue
-
-            # 1. Poll read-only for newly arrived messages from allowlisted contacts
+            conn = None
             try:
                 conn = self.get_read_only_connection()
+                cursor = conn.cursor()
+
+                # 1a. Fast outgoing-send detection when multi-bubble queue is active
+                with self._queue_lock:
+                    q_snapshot = dict(self._active_queue) if self._active_queue else None
+
+                if q_snapshot and q_snapshot.get("session_id"):
+                    if (now - q_snapshot["armed_at"]) > self.queue_ttl_seconds:
+                        self.clear_queue()
+                    else:
+                        outgoing_rows = cursor.execute(
+                            """
+                            SELECT Z_PK, ZTEXT
+                            FROM ZWAMESSAGE
+                            WHERE Z_PK > ?
+                              AND ZCHATSESSION = ?
+                              AND ZISFROMME = 1
+                              AND ZTEXT IS NOT NULL
+                            ORDER BY Z_PK ASC
+                            """,
+                            (q_snapshot["last_sent_pk"], q_snapshot["session_id"]),
+                        ).fetchall()
+                        for out_pk, out_text in outgoing_rows:
+                            self.advance_queue(source="db", sent_pk=out_pk, sent_text=out_text or "")
+
+                # 1b. Poll read-only for newly arrived messages from allowlisted contacts
+                session_pks = tuple(self._monitored_sessions.keys())
+                if not session_pks:
+                    continue
+
                 placeholders = ",".join("?" for _ in session_pks)
                 query = f"""
                     SELECT Z_PK, ZCHATSESSION, ZTEXT
@@ -215,8 +381,7 @@ class WhatsAppLocalWatcher:
                     ORDER BY Z_PK ASC
                 """
                 params = (self._last_seen_pk,) + session_pks
-                new_msgs = conn.execute(query, params).fetchall()
-                conn.close()
+                new_msgs = cursor.execute(query, params).fetchall()
 
                 now = time.time()
                 for msg_pk, session_id, text in new_msgs:
@@ -238,6 +403,12 @@ class WhatsAppLocalWatcher:
 
             except Exception:
                 pass
+            finally:
+                if conn is not None:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
 
             # 2. Dispatch settled bursts in background worker threads (never blocks loop)
             now = time.time()
@@ -280,15 +451,20 @@ class WhatsAppLocalWatcher:
             draft = result["recommended_draft"]
             print(f"[Watcher] Draft ready for {contact_name} (ID {result.get('draft_id')}).")
 
-            security_controller.copy_to_clipboard(draft)
+            queue_info = self.arm_queue(session_id, contact_id, contact_name, draft)
+            first_line = queue_info.get("current_bubble") or (draft.splitlines()[0] if draft else "")
+            clean_first_line = first_line.replace("\\", "").replace('"', "'")
+            clean_contact = contact_name.replace("\\", "").replace('"', "'")
 
-            first_line = draft.splitlines()[0] if draft else ""
-            clean_first_line = first_line.replace('"', '\\"').replace("\\", "")
-            notif_script = (
-                f'display notification "Draft on clipboard: \'{clean_first_line[:45]}...\''
-                f' — Switch to WhatsApp, press Cmd+V then Enter." '
-                f'with title "EchoMind: {contact_name}" sound name "Glass"'
-            )
+            if queue_info.get("active"):
+                total = queue_info["total"]
+                notif_title = f"EchoMind: {clean_contact} (1/{total})"
+                notif_body = f"1/{total} ready: '{clean_first_line[:42]}' — Press Cmd+V + Enter (auto-next)"
+            else:
+                notif_title = f"EchoMind: {clean_contact}"
+                notif_body = f"Draft on clipboard: '{clean_first_line[:45]}' — Press Cmd+V then Enter."
+
+            notif_script = f'display notification "{notif_body}" with title "{notif_title}" sound name "Glass"'
             try:
                 subprocess.run(["osascript", "-e", notif_script], capture_output=True)
             except Exception:

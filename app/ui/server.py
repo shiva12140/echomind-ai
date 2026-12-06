@@ -75,7 +75,7 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/status":
             conn = get_db_connection()
             draft_count = conn.execute("SELECT COUNT(*) as c FROM drafts WHERE status = 'pending'").fetchone()["c"]
-            contact_count = conn.execute("SELECT COUNT(*) as c FROM contacts").fetchone()["c"]
+            contact_count = conn.execute("SELECT COUNT(*) as c FROM contacts WHERE allow_analysis = 1").fetchone()["c"]
             conn.close()
             settings = get_user_settings()
             ag_status = AntigravityIntelligenceBridge.check_connection()
@@ -112,6 +112,10 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
 
         elif path == "/api/contacts":
             self.send_json({"contacts": list_contacts()})
+            return
+
+        elif path == "/api/queue":
+            self.send_json(whatsapp_watcher.get_queue_status())
             return
 
         elif path == "/api/drafts":
@@ -275,13 +279,60 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
                 return
 
             result = ReplyGenerator.generate_reply(int(contact_id), incoming_text, tone, custom_instruction)
+            if result.get("success") and body.get("queue"):
+                cid_int = int(contact_id)
+                sid = whatsapp_watcher.get_session_for_contact(cid_int)
+                q_state = whatsapp_watcher.arm_queue(
+                    sid,
+                    cid_int,
+                    result.get("contact_name", "Contact"),
+                    result.get("recommended_draft", ""),
+                )
+                result["queue"] = q_state
             self.send_json(result)
             return
 
         elif path == "/api/drafts/copy":
             text = body.get("text", "")
+            if body.get("queue"):
+                cid_int = int(body.get("contact_id") or 0)
+                sid = int(body.get("session_id") or 0) or (
+                    whatsapp_watcher.get_session_for_contact(cid_int) if cid_int else 0
+                )
+                c = get_contact_by_id(cid_int) if cid_int else None
+                cname = c["display_name"] if c else "Contact"
+                q_state = whatsapp_watcher.arm_queue(sid, cid_int, cname, text)
+                msg = (
+                    "Bubble 1 copied — next bubbles auto-load on send."
+                    if q_state.get("active")
+                    else "Draft copied to clipboard."
+                )
+                self.send_json({"success": bool(q_state.get("current_bubble")), "message": msg, "queue": q_state})
+                return
             success = security_controller.copy_to_clipboard(text)
             self.send_json({"success": success, "message": "Draft copied to clipboard." if success else "Copy failed."})
+            return
+
+        elif path == "/api/queue/arm":
+            text = body.get("text", "")
+            cid_int = int(body.get("contact_id") or 0)
+            sid = int(body.get("session_id") or 0) or (
+                whatsapp_watcher.get_session_for_contact(cid_int) if cid_int else 0
+            )
+            c = get_contact_by_id(cid_int) if cid_int else None
+            cname = body.get("contact_name") or (c["display_name"] if c else "Contact")
+            q_state = whatsapp_watcher.arm_queue(sid, cid_int, cname, text)
+            self.send_json({"success": bool(q_state.get("current_bubble")), "queue": q_state})
+            return
+
+        elif path == "/api/queue/next":
+            q_state = whatsapp_watcher.advance_queue(source="manual")
+            self.send_json({"success": True, "queue": q_state})
+            return
+
+        elif path == "/api/queue/clear":
+            q_state = whatsapp_watcher.clear_queue()
+            self.send_json({"success": True, "queue": q_state})
             return
 
         elif path == "/api/drafts/insert":
