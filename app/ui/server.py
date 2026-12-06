@@ -79,6 +79,7 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
             conn.close()
             settings = get_user_settings()
             ag_status = AntigravityIntelligenceBridge.check_connection()
+            wa_diag = whatsapp_watcher.diagnose_access()
 
             self.send_json({
                 "status": "operational" if security_controller.is_operational else "stopped",
@@ -89,7 +90,9 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
                 "antigravity_reason": ag_status.get("reason", ""),
                 "local_llm_installed": False,
                 "zero_send_enforced": True,
-                "whatsapp_db_available": whatsapp_watcher.is_available(),
+                "whatsapp_db_available": wa_diag.get("available", False),
+                "whatsapp_reason": wa_diag.get("reason", "unknown"),
+                "whatsapp_message": wa_diag.get("message", ""),
                 "monitored_sessions_count": len(whatsapp_watcher._monitored_sessions),
                 "owner_name": settings.get("owner_name", "Me"),
                 "pending_drafts": draft_count,
@@ -103,9 +106,12 @@ class EchoMindRequestHandler(BaseHTTPRequestHandler):
             return
 
         elif path == "/api/whatsapp/chats":
-            chats = whatsapp_watcher.list_available_chats(limit=60)
+            wa_diag = whatsapp_watcher.diagnose_access()
+            chats = whatsapp_watcher.list_available_chats(limit=60) if wa_diag.get("available") else []
             self.send_json({
-                "available": whatsapp_watcher.is_available(),
+                "available": wa_diag.get("available", False),
+                "reason": wa_diag.get("reason", "unknown"),
+                "message": wa_diag.get("message", ""),
                 "chats": chats,
             })
             return

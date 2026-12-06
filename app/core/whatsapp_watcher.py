@@ -2,6 +2,8 @@
 EchoMind AI Passive WhatsApp Desktop Watcher (macOS Read-Only)
 Zero Ban Risk • Live DB Context • Multi-Contact Threaded Burst Disentanglement
 """
+import os
+import sys
 import re
 import sqlite3
 import time
@@ -24,6 +26,7 @@ WHATSAPP_DB_PATH = (
     / "group.net.whatsapp.WhatsApp.shared"
     / "ChatStorage.sqlite"
 )
+WHATSAPP_CONTAINER_DIR = WHATSAPP_DB_PATH.parent
 
 
 class WhatsAppLocalWatcher:
@@ -174,8 +177,66 @@ class WhatsAppLocalWatcher:
             self._active_queue = None
         return {"active": False}
 
+    def diagnose_access(self) -> Dict[str, Any]:
+        """Checks whether macOS WhatsApp Desktop SQLite DB is present and readable."""
+        if sys.platform != "darwin":
+            return {
+                "available": False,
+                "reason": "unsupported_os",
+                "message": "Live WhatsApp DB watcher requires macOS WhatsApp Desktop. Use Import Chats (.zip/.txt) for any OS.",
+            }
+
+        try:
+            if WHATSAPP_CONTAINER_DIR.exists():
+                os.listdir(WHATSAPP_CONTAINER_DIR)
+        except PermissionError:
+            return {
+                "available": False,
+                "reason": "permission_denied",
+                "message": (
+                    "macOS Privacy blocked access to WhatsApp Group Containers. "
+                    "Enable Full Disk Access for Antigravity/Terminal in System Settings -> Privacy & Security -> Full Disk Access."
+                ),
+            }
+        except OSError:
+            pass
+
+        if not WHATSAPP_DB_PATH.exists():
+            return {
+                "available": False,
+                "reason": "not_found",
+                "message": "WhatsApp Desktop Mac database (ChatStorage.sqlite) not found. Open WhatsApp Desktop or use Import Chats (.zip/.txt).",
+            }
+
+        try:
+            conn = self.get_read_only_connection()
+            conn.execute("SELECT 1 FROM ZWACHATSESSION LIMIT 1").fetchone()
+            conn.close()
+            return {"available": True, "reason": "ok", "message": "WhatsApp Desktop DB connected (read-only)."}
+        except PermissionError:
+            return {
+                "available": False,
+                "reason": "permission_denied",
+                "message": (
+                    "macOS Privacy blocked reading WhatsApp ChatStorage.sqlite. "
+                    "Enable Full Disk Access for Antigravity/Terminal in System Settings -> Privacy & Security -> Full Disk Access."
+                ),
+            }
+        except (sqlite3.OperationalError, OSError) as e:
+            err = str(e).lower()
+            if any(k in err for k in ("unable to open", "not permitted", "denied", "authorization", "permission")):
+                return {
+                    "available": False,
+                    "reason": "permission_denied",
+                    "message": (
+                        "macOS Privacy blocked reading WhatsApp ChatStorage.sqlite. "
+                        "Enable Full Disk Access for Antigravity/Terminal in System Settings -> Privacy & Security -> Full Disk Access."
+                    ),
+                }
+            return {"available": False, "reason": "db_error", "message": f"WhatsApp DB access issue: {e}"}
+
     def is_available(self) -> bool:
-        return WHATSAPP_DB_PATH.exists()
+        return bool(self.diagnose_access().get("available"))
 
     def get_read_only_connection(self) -> sqlite3.Connection:
         """Opens macOS WhatsApp SQLite database strictly in read-only mode."""
@@ -307,8 +368,16 @@ class WhatsAppLocalWatcher:
             return 0
 
     def start(self):
-        if not self.is_available():
-            print("[Watcher] WhatsApp Desktop database not found on this Mac. Live auto-watcher paused; Quick Reply & Import remain active.")
+        diag = self.diagnose_access()
+        if not diag.get("available"):
+            if diag.get("reason") == "permission_denied":
+                print(
+                    "[Watcher] 🔒 macOS Privacy blocked reading WhatsApp DB (ChatStorage.sqlite).\n"
+                    "[Watcher] Fix: System Settings -> Privacy & Security -> Full Disk Access -> enable Antigravity/Terminal, then restart EchoMind.\n"
+                    "[Watcher] Quick open: open \"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles\""
+                )
+            else:
+                print(f"[Watcher] {diag.get('message')} Live auto-watcher paused; Quick Reply & Import remain active.")
             return
 
         self.discover_monitored_sessions()

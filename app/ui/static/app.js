@@ -111,12 +111,29 @@ async function loadStatus() {
 
     const waDot = document.getElementById("waDot");
     const waText = document.getElementById("waStatusText");
+    const waBanner = document.getElementById("waPermissionBanner");
+    const waBannerTitle = document.getElementById("waBannerTitle");
+    const waBannerText = document.getElementById("waBannerText");
     if (data.whatsapp_db_available) {
       waDot.className = "pill-dot green";
       waText.textContent = `Monitoring ${data.monitored_sessions_count || 0}`;
+      waText.title = data.whatsapp_message || "";
+      if (waBanner) waBanner.style.display = "none";
+    } else if (data.whatsapp_reason === "permission_denied") {
+      waDot.className = "pill-dot amber";
+      waText.textContent = "Privacy Blocked";
+      waText.title = data.whatsapp_message || "";
+      if (waBanner && waBannerText) {
+        waBannerTitle.textContent = "🔒 macOS Privacy Blocked WhatsApp DB (Full Disk Access Needed)";
+        waBannerText.textContent =
+          "Open macOS System Settings → Privacy & Security → Full Disk Access, enable Antigravity (and Terminal if using Terminal), then run ./scripts/stop.sh && ./scripts/start.sh --keep-awake. Or upload a .zip/.txt export in Import Chats right now!";
+        waBanner.style.display = "block";
+      }
     } else {
       waDot.className = "pill-dot amber";
-      waText.textContent = "No Desktop DB";
+      waText.textContent = data.whatsapp_reason === "unsupported_os" ? "macOS Only" : "No Desktop DB";
+      waText.title = data.whatsapp_message || "";
+      if (waBanner) waBanner.style.display = "none";
     }
   } catch (e) {
     document.getElementById("systemStatus").textContent = "Offline";

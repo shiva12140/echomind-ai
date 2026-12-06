@@ -2,6 +2,7 @@
 WhatsApp Watcher & Sequential Bubble Queue Tests
 Uses a patched clipboard helper and isolated watcher instance — zero real DB or clipboard side effects.
 """
+import sqlite3
 import time
 import unittest
 import sys
@@ -74,6 +75,26 @@ class TestBubbleQueue(unittest.TestCase):
             self.assertFalse(state["active"])
             self.assertTrue(state.get("single"))
             self.assertEqual(self.copied, ["Single line reply"])
+
+    def test_diagnose_access_reports_permission_denied(self):
+        with patch("app.core.whatsapp_watcher.sys.platform", "darwin"), \
+             patch("app.core.whatsapp_watcher.WHATSAPP_CONTAINER_DIR") as mock_dir, \
+             patch("app.core.whatsapp_watcher.os.listdir", side_effect=PermissionError("Operation not permitted")):
+            mock_dir.exists.return_value = True
+            diag = self.watcher.diagnose_access()
+            self.assertFalse(diag["available"])
+            self.assertEqual(diag["reason"], "permission_denied")
+
+        with patch("app.core.whatsapp_watcher.sys.platform", "darwin"), \
+             patch("app.core.whatsapp_watcher.WHATSAPP_CONTAINER_DIR") as mock_dir, \
+             patch("app.core.whatsapp_watcher.os.listdir", return_value=["ChatStorage.sqlite"]), \
+             patch("app.core.whatsapp_watcher.WHATSAPP_DB_PATH") as mock_db, \
+             patch.object(self.watcher, "get_read_only_connection", side_effect=sqlite3.OperationalError("unable to open database file")):
+            mock_dir.exists.return_value = True
+            mock_db.exists.return_value = True
+            diag = self.watcher.diagnose_access()
+            self.assertFalse(diag["available"])
+            self.assertEqual(diag["reason"], "permission_denied")
 
 
 if __name__ == "__main__":
